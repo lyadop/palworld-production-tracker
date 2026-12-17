@@ -1,0 +1,10 @@
+#pragma once
+
+namespace LoggingTracker::Meta
+{
+    inline constexpr const char* kModName = "@MOD_META_NAME@";
+    inline constexpr const wchar_t* kModNameW = L"@MOD_META_NAME@";
+    inline constexpr const wchar_t* kModVersionW = L"@MOD_META_VERSION@";
+    inline constexpr const wchar_t* kModAuthorW = L"@MOD_META_AUTHOR@";
+    inline constexpr const wchar_t* kModDescriptionW = L"@MOD_META_DESCRIPTION@";
+} // namespace LoggingTracker::Meta

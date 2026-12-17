@@ -1,0 +1,17 @@
+{
+  "mod_name": "Production Tracker",
+  "package_name": "LoggingTracker",
+  "version": "0.4.5",
+  "author": "White Dwarf",
+  "description": "In-game F8 overlay dashboard for Production Tracker.",
+  "workshop_id": "3857290291",
+  "min_revision": 82182,
+  "dependencies": [
+    "UE4SSExperimentalPW"
+  ],
+  "tags": [
+    "UE4SS",
+    "Utilities",
+    "User Interface"
+  ]
+}

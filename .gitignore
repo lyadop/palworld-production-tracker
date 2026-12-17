@@ -1,0 +1,28 @@
+# Runtime generated CSV logs, user settings, and base aliases
+logs/*.csv
+logs/*.ini
+config/bases.ini
+
+# C++ build artifacts and external SDK
+cpp/RE-UE4SS/
+cpp/build/
+cpp/lib/
+dlls/*.dll
+dlls/*.pdb
+dlls/*.exp
+dlls/*.lib
+
+# UE 5.1.1 pak build artifacts
+pak/Pal/Saved/
+pak/Pal/Intermediate/
+pak/Pal/DerivedDataCache/
+pak/Pal/Build/
+pak/staging/
+pak/dist/
+pak/filelist.txt
+
+# Release packaging output
+release_out/
+
+# Local developer paths
+.env
