@@ -2,19 +2,20 @@
 
 An in-game production rate overlay and dashboard mod for **Palworld** (**UE4SS Lua + C++ DirectComposition / ImGui / ImPlot**).
 
-![Production Tracker](assets/thumbnail.png)
-
 - **Steam Workshop**: [Production Tracker (ID: 3857290291)](https://steamcommunity.com/sharedfiles/filedetails/?id=3857290291)
 - **Manual / Server Releases**: [GitHub Releases](https://github.com/lyadop/palworld-production-tracker/releases)
 
+![In-Game Production Tracker Overlay](https://images.steamusercontent.com/ugc/15984900492597752611/15937156C0AAEE8B3E15586517564839302DF9FA/?imw=5000&imh=5000&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false)
+
 ## Features
 
-- **In-Game Overlay (`F8` / `Alt+Shift+I`)**: Cycles `Hidden` (0% overhead) -> `Mini HUD` (click-through corner summary) -> `Full Dashboard` (live ImPlot charts, per-base & total views, item-click focus, base aliases, CSV export).
-- **Accurate Net Production**: Tracks **Logging & Mining**, **Smelting**, and **Milling & Crushing** using positive container deltas and recipe-output filtering so transport Pals and manual withdrawals do not skew rates.
-- **Customizable UI**: Configurable toggle hotkey (with first-time setup popup and always-active `Alt+Shift+I` fallback), official Palworld item names (**English** / **Korean**), item icons, sort order, idle demotion, and HUD item limit.
-- **Multiplayer Ready (Co-op & Dedicated Server)**: Native Unreal Engine replication via `BP_LoggingTrackerSyncComp` (`LoggingTrackerSync_P.pak`) with per-guild filtering and zero external dependencies beyond UE4SS.
+- **In-Game Overlay**: Press `F8` or `Alt+Shift+I` to cycle `Hidden` -> `Mini HUD` -> `Full Dashboard`.<br>Corner click-through HUD and full dashboard with live charts, base views, and CSV export.
+- **Net Production Tracking**: Tracks **Logging & Mining**, **Smelting**, and **Milling & Crushing**.<br>Counts net output only, unaffected by transport Pals or withdrawals.
+- **Power Tracking (Optional)**: Enable **Show Power Metrics** in Settings to monitor base electricity generation (`Power Gen`) and consumption (`Power Use`).
+- **Customizable UI**: Custom hotkeys, English/Korean item names, icons, sorting, and HUD limits.
+- **Multiplayer Support**: Works in Co-op and Dedicated Servers with per-guild sync via UE4SS.
 
-> **Display Mode Note**: Run Palworld in **Borderless Windowed** or **Windowed** mode. Exclusive Fullscreen hides external DirectComposition overlays.
+> **Display Mode Tip**: If the overlay does not appear in Fullscreen mode on your system, switch to **Borderless Windowed** / **Windowed** mode (or ensure Windows Fullscreen Optimizations is enabled).
 
 ## Requirements
 
@@ -43,7 +44,7 @@ An in-game production rate overlay and dashboard mod for **Palworld** (**UE4SS L
 
 - **Toggle Overlay**: Press **`F8`** (customizable in **Settings** or First-Time Setup) or **`Alt+Shift+I`**.
 - **Focus Item**: Click any KPI card or table row in Full Dashboard to isolate that item on the chart.
-- **CSV Export**: Open **Settings -> Export CSV** to save `logs/export_YYYYMMDD_HHMMSS.csv` (no continuous disk I/O during normal play).
+- **CSV Export**: Open **Settings -> Export CSV** to save `logs/export_YYYYMMDD_HHMMSS.csv`.
 
 ---
 

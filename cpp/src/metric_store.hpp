@@ -49,6 +49,7 @@ namespace LoggingTracker
         bool aggregate_bases{true}; // When base_camp_id is empty, sum across all bases per (category, item_id)
         SortMode sort_mode{SortMode::CategoryName};
         double idle_demote_sec{300.0}; // 0.0 disables idle demotion
+        bool include_power{false};     // Opt-in visibility for category == "power"
 
         bool operator==(const FilterOptions&) const = default;
     };
@@ -96,7 +97,7 @@ namespace LoggingTracker
         void Clear();
         uint64_t GetRevision() const;
         DashboardSnapshot BuildSnapshot(const FilterOptions& filter) const;
-        size_t ExportCsv(const std::filesystem::path& out_path) const;
+        size_t ExportCsv(const std::filesystem::path& out_path, bool include_power = true) const;
 
         static bool CompareSummaryRows(const SummaryRow& a,
                                        const SummaryRow& b,

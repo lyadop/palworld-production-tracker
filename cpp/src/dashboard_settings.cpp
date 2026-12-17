@@ -301,6 +301,7 @@ namespace LoggingTracker
         hud_max_items = kDefaultHudMaxItems;
         item_lang_idx = kDefaultItemLangIdx;
         toggle_hotkey = HotkeyBinding{};
+        show_power = false;
     }
 
     void DashboardSettings::Clamp()
@@ -384,6 +385,19 @@ namespace LoggingTracker
                 }
                 continue;
             }
+            if (key == "show_power")
+            {
+                const std::string low = ToLowerAscii(val);
+                if (low == "1" || low == "true")
+                {
+                    show_power = true;
+                }
+                else if (low == "0" || low == "false")
+                {
+                    show_power = false;
+                }
+                continue;
+            }
 
             int parsed = 0;
             if (!ParseIntStrict(val, parsed))
@@ -439,6 +453,7 @@ namespace LoggingTracker
         out << "hud_max_items=" << clamped.hud_max_items << "\n";
         out << "item_lang=" << (clamped.item_lang_idx == kLangKorean ? "ko" : "en") << "\n";
         out << "toggle_hotkey=" << FormatHotkey(clamped.toggle_hotkey) << "\n";
+        out << "show_power=" << (clamped.show_power ? 1 : 0) << "\n";
         out << "first_time_setup_done=" << (clamped.first_time_setup_done ? 1 : 0) << "\n";
         return true;
     }
@@ -480,6 +495,8 @@ namespace LoggingTracker
             {"PalUpgradeStone2", "Medium Pal Soul", "중간 팰 영혼"},
             {"PalUpgradeStone3", "Large Pal Soul", "대형 팰 영혼"},
             {"PalUpgradeStone4", "Giant Pal Soul", "극한 팰 영혼"},
+            {"PowerGen", "Power Gen", "전력 생산"},
+            {"PowerUse", "Power Use", "전력 소비"},
         };
 
         const bool use_ko = (item_lang_idx == DashboardSettings::kLangKorean);

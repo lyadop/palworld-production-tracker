@@ -32,6 +32,10 @@ return {
     -- Set true only for single-player testing of BP_LoggingTrackerSyncComp attachment and serialization
     SYNC_TEST_IN_STANDALONE = false,
 
+    -- Collect base-camp electricity generation and consumption from PalMapObjectGenerateEnergyModel
+    -- (Visibility in HUD/Dashboard is controlled by Dashboard Settings -> Show Power Metrics, off by default)
+    TRACK_POWER_GENERATION = true,
+
     -- Facility classification rules (evaluated in order)
     -- Tracks Palworld's "Logging & Mining", "Smelting", and "Milling & Crushing" categories.
     -- Note: PalMapObjectConvertItemModel stores both input ingredients and output products

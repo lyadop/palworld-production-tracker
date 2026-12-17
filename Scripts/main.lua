@@ -40,7 +40,9 @@ local syncSeq = 0
 local lastAppliedSyncSeq = 0
 local lastBroadcastHadRows = false
 local authorityHadRows = false
+local authorityHadContainers = false
 local guestHadRows = false
+local guestHadContainers = false
 local guestPrevTotals = {}
 local baseGroupMap = {}
 local lastBaseGroupRefreshSec = -100
@@ -186,12 +188,14 @@ local function ConsumeSyncActor(actor)
     if groupChanged then
         guestPrevTotals = {}
         guestHadRows = false
+        guestHadContainers = false
         ResetNativeBridge()
     elseif decodedSeq == lastAppliedSyncSeq then
         return false
     elseif decodedSeq < lastAppliedSyncSeq then
         guestPrevTotals = {}
         guestHadRows = false
+        guestHadContainers = false
         prevSeq = 0
         ResetNativeBridge()
     end
@@ -213,6 +217,19 @@ local function ConsumeSyncActor(actor)
     end
     SetNativeSourceLabel("Remote Sync (Host)")
 
+    local guestHasContainers = false
+    for _, r in ipairs(filteredRows) do
+        if r.facility_category ~= "power" then
+            guestHasContainers = true
+            break
+        end
+    end
+    if guestHadContainers and not guestHasContainers and #filteredRows > 0 then
+        ResetNativeBridge()
+        output:ResetHud()
+    end
+    guestHadContainers = guestHasContainers
+
     if #filteredRows > 0 then
         guestHadRows = true
         local ts = os.date("%Y-%m-%d %H:%M:%S")
@@ -223,6 +240,7 @@ local function ConsumeSyncActor(actor)
         end
     elseif guestHadRows then
         guestHadRows = false
+        guestHadContainers = false
         guestPrevTotals = {}
         ResetNativeBridge()
         output:ResetHud()
@@ -392,7 +410,9 @@ local function OnClientRestart(Context)
     lastAppliedSyncSeq = 0
     lastBroadcastHadRows = false
     authorityHadRows = false
+    authorityHadContainers = false
     guestHadRows = false
+    guestHadContainers = false
     guestPrevTotals = {}
     baseGroupMap = {}
     lastBaseGroupRefreshSec = -100
@@ -537,8 +557,19 @@ LoopAsync(pollMs, function()
                 ScanExistingFacilities(true)
             end
 
+            if initialScanDone and Config.TRACK_POWER_GENERATION ~= false then
+                tracker:ObserveGenerators(PalApi.ScanEnergyGenerators(), nowSec)
+            end
+
             local rows = tracker:Flush(nowSec)
             local hasTracked = tracker:HasTrackedFacilities()
+            local hasContainers = tracker:HasTrackedContainers()
+            if authorityHadContainers and not hasContainers then
+                -- Purge dismantled resource cards even when generators remain (critical when show_power is off)
+                ResetNativeBridge()
+                output:ResetHud()
+            end
+            authorityHadContainers = hasContainers
 
             if ShouldBroadcastSync() then
                 RefreshBaseGroupMapIfMissing(rows)

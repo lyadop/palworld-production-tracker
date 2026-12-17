@@ -751,4 +751,87 @@ RunTest("ConvertItemModel captures final crafted item when recipeId clears first
     AssertEq(row.current_stock, 10, "stock synced to 10")
 end)
 
+-- Test 21: Power generator tracking (discharge jitter filter, gross generation = net + consume, dismantle archive)
+RunTest("Power generator ObserveGenerators computes PowerGen and PowerUse accurately", function()
+    local t = TrackerMod.New(Config)
+
+    -- Baseline at t=10.0: stored=800000, consumeSpeed=3800/s
+    t:ObserveGenerators({
+        { key = "gen_1", baseCampId = "base_1", mapObjectId = "ElectricGenerator2", stored = 800000.0, maxStorage = 1000000.0, consumeSpeed = 3800.0 },
+    }, 10.0)
+    AssertEq(t:HasTrackedContainers(), false, "generator does not count as tracked container")
+    AssertEq(t:HasTrackedFacilities(), true, "generator counts as tracked facility")
+
+    local rows0 = t:Flush(10.0)
+    local g0 = FindRow(rows0, "base_1", "power", "PowerGen")
+    local u0 = FindRow(rows0, "base_1", "power", "PowerUse")
+    AssertEq(g0 ~= nil and u0 ~= nil, true, "PowerGen and PowerUse rows emitted")
+    AssertEq(g0.produced_delta, 0, "baseline PowerGen delta=0")
+    AssertEq(g0.current_stock, 800000, "baseline PowerGen stock=stored energy")
+    AssertEq(u0.produced_delta, 0, "baseline PowerUse delta=0")
+    AssertEq(u0.current_stock, 3800, "baseline PowerUse stock=consume speed")
+
+    -- Pure discharge over 2s (t=12.0): stored drops 800000 -> 792405 (small +5 float jitter must be ignored)
+    t:ObserveGenerators({
+        { key = "gen_1", baseCampId = "base_1", mapObjectId = "ElectricGenerator2", stored = 792405.0, maxStorage = 1000000.0, consumeSpeed = 3800.0 },
+    }, 12.0)
+    local rows1 = t:Flush(12.0)
+    local g1 = FindRow(rows1, "base_1", "power", "PowerGen")
+    local u1 = FindRow(rows1, "base_1", "power", "PowerUse")
+    AssertEq(g1.produced_delta, 0, "pure discharge jitter filtered to PowerGen delta=0")
+    AssertEq(u1.produced_delta, 7600, "PowerUse delta = 3800 * 2 = 7600")
+    AssertEq(u1.produced_total, 7600, "PowerUse total = 7600")
+
+    -- Active Pal charging over 2s (t=14.0): stored rises 792405 -> 892405 (+100000 net + 7600 consumed = 107600 gross)
+    t:ObserveGenerators({
+        { key = "gen_1", baseCampId = "base_1", mapObjectId = "ElectricGenerator2", stored = 892405.0, maxStorage = 1000000.0, consumeSpeed = 3800.0 },
+    }, 14.0)
+    local rows2 = t:Flush(14.0)
+    local g2 = FindRow(rows2, "base_1", "power", "PowerGen")
+    local u2 = FindRow(rows2, "base_1", "power", "PowerUse")
+    AssertEq(g2.produced_delta, 107600, "PowerGen gross = net(100000) + consumed(7600)")
+    AssertEq(g2.produced_total, 107600, "PowerGen total = 107600")
+    AssertEq(g2.current_stock, 892405, "PowerGen stock updated")
+    AssertEq(u2.produced_delta, 7600, "PowerUse delta = 7600")
+    AssertEq(u2.produced_total, 15200, "PowerUse total = 15200")
+
+    -- Empty-floor discharge clamping: stored drops from 1000 -> 0 with consumeSpeed=3800 over 1s must NOT report fake generation
+    t:ObserveGenerators({
+        { key = "gen_empty", baseCampId = "base_2", mapObjectId = "ElectricGenerator2", stored = 1000.0, maxStorage = 1000000.0, consumeSpeed = 3800.0 },
+    }, 14.0)
+    t:ObserveGenerators({
+        { key = "gen_empty", baseCampId = "base_2", mapObjectId = "ElectricGenerator2", stored = 0.0, maxStorage = 1000000.0, consumeSpeed = 3800.0 },
+    }, 15.0)
+    local rows3 = t:Flush(15.0)
+    local g3 = FindRow(rows3, "base_2", "power", "PowerGen")
+    local u3 = FindRow(rows3, "base_2", "power", "PowerUse")
+    AssertEq(g3.produced_delta, 0, "empty-floor discharge emits 0 fake PowerGen")
+    AssertEq(u3.produced_delta, 1000, "empty-floor PowerUse clamped to remaining 1000")
+
+    -- Dismantle generator -> removed cleanly
+    t:ObserveGenerators({}, 16.0)
+    AssertEq(t:HasTrackedFacilities(), false, "no tracked facilities after generator dismantled")
+    AssertEq(#t:Flush(16.0), 0, "no power rows after dismantle")
+end)
+
+-- Test 22: PowerGen/PowerUse rows survive SyncCodec round-trip and guild filtering
+RunTest("SyncCodec encodes, decodes, and guild-filters power rows", function()
+    local rows = {
+        { base_camp_id = "base_1", facility_category = "power", map_object_id = "PowerGrid", item_id = "PowerGen", current_stock = 821985, produced_delta = 54000, produced_total = 108000, rate_per_sec = 54000.0 },
+        { base_camp_id = "base_1", facility_category = "power", map_object_id = "PowerGrid", item_id = "PowerUse", current_stock = 3800, produced_delta = 3800, produced_total = 7600, rate_per_sec = 3800.0 },
+        { base_camp_id = "base_other", facility_category = "power", map_object_id = "PowerGrid", item_id = "PowerGen", current_stock = 500000, produced_delta = 10000, produced_total = 10000, rate_per_sec = 10000.0 },
+    }
+    local payload = SyncCodec.Encode(42, rows, { base_1 = "guild_a", base_other = "guild_b" })
+    local seq, decoded = SyncCodec.Decode(payload)
+    AssertEq(seq, 42, "decoded seq=42")
+    AssertEq(#decoded, 3, "3 power rows decoded")
+
+    local filtered = SyncCodec.FilterRowsByGroup(decoded, "guild_a")
+    AssertEq(#filtered, 2, "only guild_a power rows kept")
+    AssertEq(filtered[1].item_id, "PowerGen", "PowerGen preserved")
+    AssertEq(filtered[1].current_stock, 821985, "PowerGen storage preserved")
+    AssertEq(filtered[2].item_id, "PowerUse", "PowerUse preserved")
+    AssertEq(filtered[2].current_stock, 3800, "PowerUse load preserved")
+end)
+
 print(string.format("All %d Lua tracker tests passed!", passed))

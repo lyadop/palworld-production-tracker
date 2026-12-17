@@ -836,5 +836,130 @@ int main()
         std::printf("[Test 19] Official item display names & language setting OK\n");
     }
 
+    // Test 20: Power tracking opt-in filter (include_power), show_power INI persistence, and PowerGen/PowerUse labels
+    {
+        using LoggingTracker::DashboardSettings;
+        using LoggingTracker::FilterOptions;
+        using LoggingTracker::GetItemDisplayName;
+        using LoggingTracker::MetricRow;
+        using LoggingTracker::MetricStore;
+
+        CHECK(GetItemDisplayName("PowerGen", DashboardSettings::kLangEnglish) == "Power Gen");
+        CHECK(GetItemDisplayName("PowerUse", DashboardSettings::kLangEnglish) == "Power Use");
+        CHECK(GetItemDisplayName("PowerGen", DashboardSettings::kLangKorean) == "전력 생산");
+        CHECK(GetItemDisplayName("PowerUse", DashboardSettings::kLangKorean) == "전력 소비");
+
+        MetricStore pstore(3600);
+        MetricRow wood;
+        wood.epoch_sec = 1700009000.0;
+        wood.base_camp_id = "base_p";
+        wood.facility_category = "logging_mining";
+        wood.map_object_id = "LoggingSite";
+        wood.item_id = "Wood";
+        wood.current_stock = 100;
+        wood.produced_delta = 5;
+        wood.produced_total = 5;
+        wood.rate_per_sec = 5.0;
+        pstore.PushRow(wood);
+
+        MetricRow pgen;
+        pgen.epoch_sec = 1700009000.0;
+        pgen.base_camp_id = "base_p";
+        pgen.facility_category = "power";
+        pgen.map_object_id = "PowerGrid";
+        pgen.item_id = "PowerGen";
+        pgen.current_stock = 820000;
+        pgen.produced_delta = 54000;
+        pgen.produced_total = 54000;
+        pgen.rate_per_sec = 54000.0;
+        pstore.PushRow(pgen);
+
+        MetricRow puse;
+        puse.epoch_sec = 1700009000.0;
+        puse.base_camp_id = "base_p";
+        puse.facility_category = "power";
+        puse.map_object_id = "PowerGrid";
+        puse.item_id = "PowerUse";
+        puse.current_stock = 3800;
+        puse.produced_delta = 3800;
+        puse.produced_total = 3800;
+        puse.rate_per_sec = 3800.0;
+        pstore.PushRow(puse);
+
+        // Idle regular item (never produced) + power-only base
+        MetricRow idle_coal;
+        idle_coal.epoch_sec = 1700009000.0;
+        idle_coal.base_camp_id = "base_p";
+        idle_coal.facility_category = "logging_mining";
+        idle_coal.map_object_id = "CoalMiningSite";
+        idle_coal.item_id = "Coal";
+        idle_coal.current_stock = 10;
+        idle_coal.produced_delta = 0;
+        idle_coal.produced_total = 0;
+        idle_coal.rate_per_sec = 0.0;
+        pstore.PushRow(idle_coal);
+
+        MetricRow ponly_base = pgen;
+        ponly_base.base_camp_id = "base_power_only";
+        pstore.PushRow(ponly_base);
+
+        // Default (include_power == false): power category, power-only base, and power series hidden
+        FilterOptions f_off;
+        CHECK(!f_off.include_power);
+        const auto s_off = pstore.BuildSnapshot(f_off);
+        CHECK(s_off.base_camp_ids.size() == 1 && s_off.base_camp_ids[0] == "base_p");
+        CHECK(s_off.categories.size() == 1 && s_off.categories[0] == "logging_mining");
+        CHECK(s_off.summary.size() == 2); // Wood + Coal
+
+        // Opt-in (include_power == true) with Rate1mDesc + idle demotion:
+        // Active regular (Wood) -> Active power (PowerGen, PowerUse) -> Idle regular (Coal)
+        FilterOptions f_on;
+        f_on.include_power = true;
+        f_on.sort_mode = LoggingTracker::SortMode::Rate1mDesc;
+        f_on.idle_demote_sec = 180.0;
+        const auto s_on = pstore.BuildSnapshot(f_on);
+        CHECK(s_on.base_camp_ids.size() == 2);
+        CHECK(s_on.categories.size() == 2);
+        CHECK(s_on.summary.size() == 4);
+        CHECK(s_on.summary[0].item_id == "Wood" && !s_on.summary[0].is_idle);
+        CHECK(s_on.summary[1].item_id == "PowerGen" && !s_on.summary[1].is_idle);
+        CHECK(s_on.summary[2].item_id == "PowerUse" && !s_on.summary[2].is_idle);
+        CHECK(s_on.summary[3].item_id == "Coal" && s_on.summary[3].is_idle);
+
+        // ExportCsv respects include_power flag
+        const auto tmp_pwr_csv = std::filesystem::temp_directory_path() / "lt_test_power_export.csv";
+        std::filesystem::remove(tmp_pwr_csv);
+        CHECK(pstore.ExportCsv(tmp_pwr_csv, false) == 2); // Only Wood + Coal
+        CHECK(pstore.ExportCsv(tmp_pwr_csv, true) == 5);  // Wood + Coal + 3 power rows
+        std::filesystem::remove(tmp_pwr_csv);
+
+        // Facility == "power" isolates only PowerGen and PowerUse
+        FilterOptions f_only;
+        f_only.include_power = true;
+        f_only.category = "power";
+        const auto s_only = pstore.BuildSnapshot(f_only);
+        CHECK(s_only.summary.size() == 2);
+        CHECK(s_only.series.size() == 2);
+
+        // INI persistence for show_power (default false)
+        const auto tmp_pwr_ini = std::filesystem::temp_directory_path() / "lt_test_power_settings.ini";
+        std::filesystem::remove(tmp_pwr_ini);
+
+        DashboardSettings ds;
+        CHECK(!ds.show_power);
+        ds.show_power = true;
+        CHECK(ds.Save(tmp_pwr_ini));
+
+        DashboardSettings ds_loaded;
+        CHECK(ds_loaded.Load(tmp_pwr_ini));
+        CHECK(ds_loaded.show_power);
+
+        ds_loaded.ResetDefaults();
+        CHECK(!ds_loaded.show_power);
+
+        std::filesystem::remove(tmp_pwr_ini);
+        std::printf("[Test 20] Power opt-in filter & settings persistence OK\n");
+    }
+
     return 0;
 }

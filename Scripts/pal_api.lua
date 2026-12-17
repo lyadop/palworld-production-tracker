@@ -582,6 +582,56 @@ local function IsObjectInWorld(obj, targetWorldAddr)
     return aOk and addr == targetWorldAddr
 end
 
+function PalApi.ScanEnergyGenerators()
+    local world = PalApi.GetWorld(nil)
+    local targetWorldAddr = nil
+    if world then
+        local aOk, addr = pcall(function() return world:GetAddress() end)
+        if aOk and addr ~= nil then
+            targetWorldAddr = addr
+        end
+    end
+
+    local ok, list = pcall(function() return FindAllOf("PalMapObjectGenerateEnergyModel") end)
+    if not ok or type(list) ~= "table" then
+        return {}
+    end
+
+    local results = {}
+    for _, gen in ipairs(list) do
+        if PalApi.IsSafe(gen) and IsObjectInWorld(gen, targetWorldAddr) then
+            local disposedOk, disposed = pcall(function() return gen.bDisposed end)
+            local typeOk, energyType = pcall(function() return gen.EnergyType end)
+            if not (disposedOk and disposed == true) and typeOk and energyType == 1 then
+                local baseCampId = PalApi.ExtractBaseCampId(gen)
+                if baseCampId and baseCampId ~= "" and baseCampId ~= "world" then
+                    local keyOk, key = pcall(function() return gen:GetFullName() end)
+                    if keyOk and type(key) == "string" and key ~= "" then
+                        local storedOk, stored = pcall(function() return gen.StoredEnergyAmount end)
+                        local maxOk, maxStorage = pcall(function() return gen.MaxEnergyStorage end)
+                        local consumeOk, consumeSpeed = pcall(function() return gen.ConsumeEnergySpeed end)
+
+                        local mapObjectId = PalApi.ExtractMapObjectId(gen)
+                        if mapObjectId == "" then
+                            mapObjectId = "ElectricGenerator"
+                        end
+
+                        results[#results + 1] = {
+                            key = key,
+                            baseCampId = baseCampId,
+                            mapObjectId = mapObjectId,
+                            stored = (storedOk and type(stored) == "number") and stored or 0.0,
+                            maxStorage = (maxOk and type(maxStorage) == "number") and maxStorage or 0.0,
+                            consumeSpeed = (consumeOk and type(consumeSpeed) == "number") and consumeSpeed or 0.0,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return results
+end
+
 function PalApi.FindSyncActor()
     local world = PalApi.GetWorld(nil)
     local targetWorldAddr = nil

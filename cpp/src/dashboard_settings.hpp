@@ -47,6 +47,7 @@ namespace LoggingTracker
         int hud_max_items{kDefaultHudMaxItems};
         int item_lang_idx{kDefaultItemLangIdx};
         HotkeyBinding toggle_hotkey{};
+        bool show_power{false};
         bool first_time_setup_done{false};
 
         void ResetDefaults();

@@ -219,6 +219,13 @@ namespace LoggingTracker
             return !a.is_idle;
         }
 
+        const bool a_power = (a.category == "power");
+        const bool b_power = (b.category == "power");
+        if (a_power != b_power)
+        {
+            return !a_power;
+        }
+
         constexpr double kEps = 1e-9;
         if (sort_mode == SortMode::Rate1mDesc)
         {
@@ -270,8 +277,28 @@ namespace LoggingTracker
         snap.revision = m_revision;
         snap.latest_epoch_sec = m_latest_epoch;
         snap.total_rows_ingested = m_total_rows;
-        snap.base_camp_ids.assign(m_bases.begin(), m_bases.end());
-        snap.categories.assign(m_categories.begin(), m_categories.end());
+        std::set<std::string> visible_bases;
+        for (const auto& [key, buf] : m_series)
+        {
+            if (!filter.include_power && buf.category == "power")
+            {
+                continue;
+            }
+            if (!buf.samples.empty())
+            {
+                visible_bases.insert(buf.base_camp_id);
+            }
+        }
+        snap.base_camp_ids.assign(visible_bases.begin(), visible_bases.end());
+        snap.categories.clear();
+        for (const auto& cat : m_categories)
+        {
+            if (!filter.include_power && cat == "power")
+            {
+                continue;
+            }
+            snap.categories.push_back(cat);
+        }
 
         if (m_series.empty())
         {
@@ -380,6 +407,10 @@ namespace LoggingTracker
             std::map<std::string, std::vector<const SeriesBuffer*>> groups;
             for (const auto& [key, buf] : m_series)
             {
+                if (!filter.include_power && buf.category == "power")
+                {
+                    continue;
+                }
                 if (!filter.category.empty() && buf.category != filter.category)
                 {
                     continue;
@@ -520,6 +551,10 @@ namespace LoggingTracker
 
         for (const auto& [key, buf] : m_series)
         {
+            if (!filter.include_power && buf.category == "power")
+            {
+                continue;
+            }
             if (!filter.base_camp_id.empty() && buf.base_camp_id != filter.base_camp_id)
             {
                 continue;
@@ -580,7 +615,7 @@ namespace LoggingTracker
         return snap;
     }
 
-    size_t MetricStore::ExportCsv(const std::filesystem::path& out_path) const
+    size_t MetricStore::ExportCsv(const std::filesystem::path& out_path, bool include_power) const
     {
         struct ExportEntry
         {
@@ -601,11 +636,19 @@ namespace LoggingTracker
             size_t total_samples = 0;
             for (const auto& [key, buf] : m_series)
             {
+                if (!include_power && buf.category == "power")
+                {
+                    continue;
+                }
                 total_samples += buf.samples.size();
             }
             entries.reserve(total_samples);
             for (const auto& [key, buf] : m_series)
             {
+                if (!include_power && buf.category == "power")
+                {
+                    continue;
+                }
                 for (const auto& s : buf.samples)
                 {
                     entries.push_back(ExportEntry{

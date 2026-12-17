@@ -65,6 +65,8 @@ namespace LoggingTracker
             {
                 return ImVec4(0.56f, 0.64f, 0.96f, 1.0f);
             }
+            if (item_id == "PowerGen") return ImVec4(0.98f, 0.86f, 0.24f, 1.0f);
+            if (item_id == "PowerUse") return ImVec4(0.96f, 0.44f, 0.34f, 1.0f);
             return ImVec4(0.85f, 0.85f, 0.85f, 1.0f);
         }
         const char* FormatShortCategory(const std::string& category)
@@ -73,7 +75,44 @@ namespace LoggingTracker
             if (category == "smelting") return "Smelt";
             if (category == "milling_crushing") return "Mill/Crush";
             if (category == "converting") return "Convert";
+            if (category == "power") return "Power";
             return category.c_str();
+        }
+        std::string FormatCompactDouble(double val)
+        {
+            char buf[32]{};
+            const double av = (val < 0.0) ? -val : val;
+            if (av >= 1000000.0)
+            {
+                std::snprintf(buf, sizeof(buf), "%.1fM", val / 1000000.0);
+            }
+            else if (av >= 1000.0)
+            {
+                std::snprintf(buf, sizeof(buf), "%.1fK", val / 1000.0);
+            }
+            else
+            {
+                std::snprintf(buf, sizeof(buf), "%.1f", val);
+            }
+            return buf;
+        }
+        std::string FormatCompactInt(int64_t val)
+        {
+            char buf[32]{};
+            const int64_t av = (val < 0) ? -val : val;
+            if (av >= 1000000)
+            {
+                std::snprintf(buf, sizeof(buf), "%.1fM", static_cast<double>(val) / 1000000.0);
+            }
+            else if (av >= 1000)
+            {
+                std::snprintf(buf, sizeof(buf), "%.1fK", static_cast<double>(val) / 1000.0);
+            }
+            else
+            {
+                std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(val));
+            }
+            return buf;
         }
     } // namespace
 
@@ -168,6 +207,7 @@ namespace LoggingTracker
         m_filter.mode = static_cast<MetricMode>(std::clamp(m_mode_idx, 0, 2));
         m_filter.sort_mode = static_cast<SortMode>(std::clamp(m_settings.dash_sort_idx, 0, 2));
         m_filter.idle_demote_sec = kIdleDemoteSeconds[std::clamp(m_settings.idle_demote_idx, 0, 2)];
+        m_filter.include_power = m_settings.show_power;
 
         const uint64_t rev = store.GetRevision();
         if (!m_has_cache || rev != m_cached_revision || !(m_filter == m_cached_filter))
@@ -304,11 +344,30 @@ namespace LoggingTracker
             {
                 ImGui::TextDisabled("(%s)%s", FormatShortCategory(r.category), idle_tag);
             }
-            ImGui::Text("%.1f /min", r.rate_per_min_1m);
-            ImGui::SameLine();
-            ImGui::TextDisabled("Stk %lld | Tot %lld",
-                                static_cast<long long>(r.current_stock),
-                                static_cast<long long>(r.produced_total));
+            if (r.category == "power")
+            {
+                const std::string rate_str = FormatCompactDouble(r.rate_per_min_1m);
+                const std::string stk_str = FormatCompactInt(r.current_stock);
+                const std::string tot_str = FormatCompactInt(r.produced_total);
+                ImGui::Text("%s /min", rate_str.c_str());
+                ImGui::SameLine();
+                if (r.item_id == "PowerUse")
+                {
+                    ImGui::TextDisabled("Load %s/s | Tot %s", stk_str.c_str(), tot_str.c_str());
+                }
+                else
+                {
+                    ImGui::TextDisabled("Stk %s | Tot %s", stk_str.c_str(), tot_str.c_str());
+                }
+            }
+            else
+            {
+                ImGui::Text("%.1f /min", r.rate_per_min_1m);
+                ImGui::SameLine();
+                ImGui::TextDisabled("Stk %lld | Tot %lld",
+                                    static_cast<long long>(r.current_stock),
+                                    static_cast<long long>(r.produced_total));
+            }
             ImGui::EndGroup();
             ImGui::EndChild();
             if (is_selected)
@@ -368,9 +427,9 @@ namespace LoggingTracker
             const size_t max_visible = m_settings.hud_max_items > 0
                 ? static_cast<size_t>(m_settings.hud_max_items)
                 : summary.size();
-            size_t shown = 0;
-            size_t total_matching = 0;
 
+            std::vector<size_t> regular_indices;
+            std::vector<size_t> power_indices;
             for (size_t idx : order)
             {
                 const auto& r = summary[idx];
@@ -378,12 +437,55 @@ namespace LoggingTracker
                 {
                     continue;
                 }
-                ++total_matching;
-                if (shown >= max_visible)
+                if (r.category == "power")
                 {
-                    continue;
+                    power_indices.push_back(idx);
                 }
-                ++shown;
+                else
+                {
+                    regular_indices.push_back(idx);
+                }
+            }
+
+            const size_t total_matching = regular_indices.size() + power_indices.size();
+            std::vector<size_t> visible_indices;
+            visible_indices.reserve(std::min(total_matching, max_visible));
+
+            if (m_selected_item_id.empty() && !power_indices.empty() && max_visible > 0)
+            {
+                // Reserve up to the last 2 slots (e.g. slots 9 and 10 out of 10) for power gen/use
+                const size_t power_reserve = std::min<size_t>(power_indices.size(), std::min<size_t>(2, max_visible));
+                const size_t regular_cap = max_visible - power_reserve;
+                const size_t reg_take = std::min(regular_indices.size(), regular_cap);
+                const size_t remaining = max_visible - reg_take;
+                const size_t power_take = std::min(power_indices.size(), remaining);
+                for (size_t i = 0; i < reg_take; ++i)
+                {
+                    visible_indices.push_back(regular_indices[i]);
+                }
+                for (size_t i = 0; i < power_take; ++i)
+                {
+                    visible_indices.push_back(power_indices[i]);
+                }
+            }
+            else
+            {
+                for (size_t idx : regular_indices)
+                {
+                    if (visible_indices.size() >= max_visible) break;
+                    visible_indices.push_back(idx);
+                }
+                for (size_t idx : power_indices)
+                {
+                    if (visible_indices.size() >= max_visible) break;
+                    visible_indices.push_back(idx);
+                }
+            }
+
+            const size_t shown = visible_indices.size();
+            for (size_t idx : visible_indices)
+            {
+                const auto& r = summary[idx];
                 const bool dim_idle = r.is_idle;
                 if (dim_idle)
                 {
@@ -399,9 +501,27 @@ namespace LoggingTracker
                 const std::string item_name = GetItemDisplayName(r.item_id, m_settings.item_lang_idx);
                 ImGui::TextColored(col, "%s", item_name.c_str());
                 ImGui::SameLine(0.0f, 8.0f * scale);
-                ImGui::Text("%5.1f/m", r.rate_per_min_1m);
-                ImGui::SameLine();
-                ImGui::TextDisabled("(Stk %lld)", static_cast<long long>(r.current_stock));
+                if (r.category == "power")
+                {
+                    const std::string rate_str = FormatCompactDouble(r.rate_per_min_1m);
+                    const std::string stk_str = FormatCompactInt(r.current_stock);
+                    ImGui::Text("%s/m", rate_str.c_str());
+                    ImGui::SameLine();
+                    if (r.item_id == "PowerUse")
+                    {
+                        ImGui::TextDisabled("(%s/s)", stk_str.c_str());
+                    }
+                    else
+                    {
+                        ImGui::TextDisabled("(Stk %s)", stk_str.c_str());
+                    }
+                }
+                else
+                {
+                    ImGui::Text("%5.1f/m", r.rate_per_min_1m);
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(Stk %lld)", static_cast<long long>(r.current_stock));
+                }
                 if (dim_idle)
                 {
                     ImGui::PopStyleVar();
@@ -638,6 +758,14 @@ namespace LoggingTracker
         }
 
         ImGui::Spacing();
+        ImGui::SeparatorText("Power Tracking");
+        if (ImGui::Checkbox("Show Power Metrics (Gen / Use)##ShowPower", &m_settings.show_power))
+        {
+            changed = true;
+        }
+        ImGui::TextDisabled("Displays base electricity generation and consumption.");
+
+        ImGui::Spacing();
         ImGui::SeparatorText("Idle Demotion");
         ImGui::SetNextItemWidth(190.0f * scale);
         if (ImGui::Combo("Demote Idle After##IdleDemote", &m_settings.idle_demote_idx, kIdleDemoteLabels, IM_ARRAYSIZE(kIdleDemoteLabels)))
@@ -659,7 +787,7 @@ namespace LoggingTracker
                 std::snprintf(fname, sizeof(fname), "export_fallback.csv");
             }
             const std::filesystem::path out_path = m_logs_dir / fname;
-            const size_t written = store.ExportCsv(out_path);
+            const size_t written = store.ExportCsv(out_path, m_settings.show_power);
             m_export_status = written > 0
                 ? ("Exported " + std::to_string(written) + " rows -> logs/" + std::string(fname))
                 : "Export failed or empty";
@@ -875,14 +1003,18 @@ namespace LoggingTracker
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         const float plot_height = std::max(220.0f * scale, avail.y * 0.56f);
 
-        const char* y_label = "Items / min";
+        const bool show_power_in_plot =
+            (m_filter.category == "power") ||
+            (m_selected_item_id == "PowerGen" || m_selected_item_id == "PowerUse");
+
+        const char* y_label = show_power_in_plot ? "Power / min" : "Items / min";
         if (m_filter.mode == MetricMode::CumulativeTotal)
         {
-            y_label = "Total Produced";
+            y_label = show_power_in_plot ? "Total Power" : "Total Produced";
         }
         else if (m_filter.mode == MetricMode::CurrentStock)
         {
-            y_label = "Current Stock";
+            y_label = show_power_in_plot ? "Stored / Load" : "Current Stock";
         }
 
         if (ImPlot::BeginPlot("##ProductionPlot", ImVec2(-1.0f, plot_height)))
@@ -905,6 +1037,11 @@ namespace LoggingTracker
                 {
                     continue;
                 }
+                if (s.category == "power" && !show_power_in_plot)
+                {
+                    continue;
+                }
+
                 const int count = static_cast<int>(s.rel_times.size());
                 const ImVec4 col = GetItemColor(s.item_id);
                 const std::string plot_label = FormatPlotLabel(s, m_settings.item_lang_idx);
@@ -1016,17 +1153,41 @@ namespace LoggingTracker
                     ImGui::SetTooltip("%s", row_selected ? "Click to show all resources" : "Click to focus on this resource");
                 }
 
-                ImGui::TableSetColumnIndex(3);
-                ImGui::Text("%.2f", r.rate_per_min_1m);
+                if (r.category == "power")
+                {
+                    ImGui::TableSetColumnIndex(3);
+                    ImGui::Text("%s", FormatCompactDouble(r.rate_per_min_1m).c_str());
 
-                ImGui::TableSetColumnIndex(4);
-                ImGui::Text("%.2f", r.rate_per_min_5m);
+                    ImGui::TableSetColumnIndex(4);
+                    ImGui::Text("%s", FormatCompactDouble(r.rate_per_min_5m).c_str());
 
-                ImGui::TableSetColumnIndex(5);
-                ImGui::Text("%lld", static_cast<long long>(r.current_stock));
+                    ImGui::TableSetColumnIndex(5);
+                    if (r.item_id == "PowerUse")
+                    {
+                        ImGui::Text("%s/s", FormatCompactInt(r.current_stock).c_str());
+                    }
+                    else
+                    {
+                        ImGui::Text("%s", FormatCompactInt(r.current_stock).c_str());
+                    }
 
-                ImGui::TableSetColumnIndex(6);
-                ImGui::Text("%lld", static_cast<long long>(r.produced_total));
+                    ImGui::TableSetColumnIndex(6);
+                    ImGui::Text("%s", FormatCompactInt(r.produced_total).c_str());
+                }
+                else
+                {
+                    ImGui::TableSetColumnIndex(3);
+                    ImGui::Text("%.2f", r.rate_per_min_1m);
+
+                    ImGui::TableSetColumnIndex(4);
+                    ImGui::Text("%.2f", r.rate_per_min_5m);
+
+                    ImGui::TableSetColumnIndex(5);
+                    ImGui::Text("%lld", static_cast<long long>(r.current_stock));
+
+                    ImGui::TableSetColumnIndex(6);
+                    ImGui::Text("%lld", static_cast<long long>(r.produced_total));
+                }
                 ImGui::PopID();
             }
 

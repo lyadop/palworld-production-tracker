@@ -1,7 +1,7 @@
 {
   "mod_name": "Production Tracker",
   "package_name": "LoggingTracker",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "author": "White Dwarf",
   "description": "In-game F8 overlay dashboard for Production Tracker.",
   "workshop_id": "3857290291",

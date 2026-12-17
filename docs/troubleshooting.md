@@ -143,17 +143,27 @@
   - Updated `hide_overlay_to_game()` in `cpp/src/overlay_window.cpp` to clear the render target to transparent `{0, 0, 0, 0}` and `Present(0, 0)` before `ShowWindow(hwnd, SW_HIDE)`.
   - Deferred `ShowWindow()` (and focus transfer when applicable) for `Hidden -> MiniHud`, `Hidden -> FirstTimeSetup`, and minimize-restore paths until immediately after the current mode's frame is rendered and presented.
 
+### Power Tracking: Fake Generation on Empty Floor & Stale Cards When Opt-In Is Off
+- **Symptoms**:
+  1. On the final tick before a generator drains to `0`, computing `generated = (curr - prev) + ConsumeEnergySpeed * dt` reported a positive generation spike because `ConsumeEnergySpeed * dt` exceeded remaining `prevStored`.
+  2. When `show_power = false` (default), dismantling all regular production facilities while a generator remained kept `HasTrackedFacilities()` true, preventing `LoggingTracker_Reset()` from clearing dismantled resource cards.
+- **Fix**:
+  - Clamped empty-floor discharge (`stored <= 0.001` and `netDelta <= 0`) in `Scripts/tracker.lua` (`consumed = min(consumed, prevStored)`, `generated = 0`).
+  - Split `HasTrackedContainers()` from `HasTrackedFacilities()` and triggered `ResetNativeBridge()` when regular container count drops to zero on both authority and Co-op guest paths (`Scripts/main.lua`).
+  - Guarded `PalApi.ScanEnergyGenerators()` with `IsObjectInWorld`, skipped unresolved `baseCampId == "world"` generators, and deferred scanning until `initialScanDone` to avoid ghost `"world"` rows on world load/switch.
+
 ---
 
 ## 4. Observed Palworld UE4SS Container Classes
 
-Reference mapping of `PalMapObjectItemContainerModule:GetOuter()` classes observed in-game for future expansion:
+Reference mapping of `PalMapObjectItemContainerModule:GetOuter()` and energy model classes observed in-game for future expansion:
 
 | Outer Class | Purpose | Notes |
 | --- | --- | --- |
 | `PalMapObjectProductItemModel` | Logging Sites, Stone Pits, Mining Sites, Oil Extractors | Output identified via `ProductItemId` (`Wood`, `Wood_Fine`, `Stone`, `CopperOre`, `Coal`, `Sulfur`, `Quartz`, `RainbowCrystal`, `SkyIslandOre`, `ManganeseOre`, `CrudeOil`) |
 | `PalMapObjectMultiProductModel` | Multi-product gathering/extraction facilities | Produces multiple items; starts empty (`items={}`) until first output |
 | `PalMapObjectConvertItemModel` | Furnace, Crusher, Mill, Campfire, Workbench, Cooking Pot | Active for `smelting` and `milling_crushing` with `match_by_recipe = true` + `allowed_items`, filtering shared container slots strictly to the active recipe's output `recipeId` so input ingredients are ignored |
+| `PalMapObjectGenerateEnergyModel` | Power Generators | Tracks electricity (`EnergyType == 1`) via `StoredEnergyAmount`, `MaxEnergyStorage`, and `ConsumeEnergySpeed` (`GetBaseCampIdBelongTo()` for base ID) |
 | `PalMapObjectItemChestModel` | Storage Chests | Transport destination containers |
 | `PalMapObjectPalFoodBoxModel` | Feed Box | Base-camp Pal food container |
 | `PalMapObjectPickupItemOnLevelModel` | World ground pickups | `baseCampId = world` (ignored) |
